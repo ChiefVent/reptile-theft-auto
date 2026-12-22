@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Reptile Theft Auto - Kids Edition</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #87CEEB;
+    font-family: 'Comic Sans MS', 'Chalkboard SE', system-ui, sans-serif;
+    overflow: hidden;
+    touch-action: none;
+  }
+  #game {
+    display: block;
+    margin: 0 auto;
+    background: #90EE90;
+    border: 4px solid #2E8B57;
+    cursor: none;
+  }
+  #ui {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    background: rgba(255,255,255,0.9);
+    padding: 12px 16px;
+    border-radius: 16px;
+    border: 3px solid #FFD700;
+    font-size: 18px;
+    font-weight: bold;
+    color: #333;
+    max-width: 280px;
+    z-index: 10;
+  }
+  #mission {
+    margin-top: 8px;
+    color: #006400;
+    font-size: 16px;
+  }
+  #score { color: #FF4500; }
+  #controls {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 10px;
+    z-index: 10;
+  }
+  .ctrl {
+    width: 70px;
+    height: 70px;
+    background: rgba(255,255,255,0.85);
+    border: 3px solid #333;
+    border-radius: 50%;
+    font-size: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .ctrl:active { background: #FFD700; }
+  #start-screen, #win-screen {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, #FF6B6B, #4ECDC4, #45B7D1);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    text-align: center;
+    z-index: 20;
+  }
+  h1 { font-size: 2.8rem; text-shadow: 3px 3px 0 #000; margin-bottom: 10px; }
+  button {
+    background: #FFD700;
+    color: #333;
+    border: none;
+    padding: 16px 40px;
+    font-size: 1.4rem;
+    border-radius: 30px;
+    font-weight: bold;
+    cursor: pointer;
+    margin-top: 20px;
+    box-shadow: 0 4px 0 #DAA520;
+  }
+  button:active { transform: translateY(2px); box-shadow: 0 2px 0 #DAA520; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="game" width="900" height="600"></canvas>
+
+<div id="ui">
+  <div>Score: <span id="score">0</span></div>
+  <div id="mission">Mission: Get ready!</div>
+</div>
+
+<div id="controls">
+  <div class="ctrl" id="left">◀</div>
+  <div class="ctrl" id="up">▲</div>
+  <div class="ctrl" id="right">▶</div>
+  <div class="ctrl" id="down">▼</div>
+</div>
+
+<div id="start-screen">
+  <h1>🦎 Reptile Theft Auto</h1>
+  <h2>Kids Edition!</h2>
+  <p style="font-size:1.3rem; margin:10px 0;">Drive around Reptile City<br>Complete fun missions!<br>Collect eggs & help friends!</p>
+  <button id="start-btn">Start Driving!</button>
+</div>
+
+<div id="win-screen" class="hidden">
+  <h1>🎉 You Did It!</h1>
+  <h2>All Missions Complete!</h2>
+  <p style="font-size:1.4rem;">Great job driving and helping everyone!</p>
+  <button id="again-btn">Play Again</button>
+</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const missionEl = document.getElementById('mission');
+
+let gameRunning = false;
+let score = 0;
+let keys = {};
+let touchDir = { x: 0, y: 0 };
+
+const player = {
+  x: 450, y: 300,
+  angle: 0,
+  speed: 0,
+  maxSpeed: 4.5,
+  accel: 0.15,
+  friction: 0.92,
+  width: 40, height: 22
+};
+
+const collectibles = [];
+const buildings = [
+  { x: 100, y: 80, w: 120, h: 100, color: '#FF6B6B', label: 'Dino House', type: 'dino' },
+  { x: 680, y: 90, w: 140, h: 90, color: '#4ECDC4', label: 'Turtle Pond', type: 'turtle' },
+  { x: 120, y: 400, w: 110, h: 110, color: '#45B7D1', label: 'Lizard Lab', type: 'lizard' },
+  { x: 650, y: 420, w: 130, h: 100, color: '#96CEB4', label: 'Snake Shop', type: 'snake' },
+  { x: 380, y: 180, w: 100, h: 80, color: '#FFEAA7', label: 'Park', type: 'park' }
+];
+
+const missions = [
+  { text: "Collect 5 eggs!", type: 'collect', target: 5, progress: 0, done: false },
+  { text: "Deliver package to Dino House!", type: 'deliver', target: 'dino', hasPackage: false, done: false },
+  { text: "Race to the Park!", type: 'race', target: 'park', done: false },
+  { text: "Help the lost turtle!", type: 'deliver', target: 'turtle', hasPackage: false, done: false },
+  { text: "Visit all 4 animal houses!", type: 'visit', visited: new Set(), done: false }
+];
+let currentMission = 0;
+
+function spawnCollectibles() {
+  collectibles.length = 0;
+  for (let i = 0; i < 12; i++) {
+    collectibles.push({
+      x: 80 + Math.random() * 740,
+      y: 80 + Math.random() * 440,
+      size: 16,
+      type: Math.random() > 0.6 ? 'egg' : 'coin',
+      collected: false
+    });
+  }
+}
+
+function updateMissionUI() {
+  if (currentMission >= missions.length) {
+    missionEl.textContent = "All missions done! 🎉";
+    return;
+  }
+  const m = missions[currentMission];
+  if (m.type === 'collect') {
+    missionEl.textContent = `Mission: ${m.text} (${m.progress}/${m.target})`;
+  } else if (m.type === 'deliver') {
+    missionEl.textContent = m.hasPackage ? `Mission: Deliver to ${m.target}!` : `Mission: Pick up package!`;
+  } else {
+    missionEl.textContent = `Mission: ${m.text}`;
+  }
+}
+
+function checkMissions() {
+  if (currentMission >= missions.length) return;
+  const m = missions[currentMission];
+
+  if (m.type === 'collect' && m.progress >= m.target) {
+    m.done = true;
+    score += 50;
+    nextMission();
+  }
+  if (m.type === 'deliver' && m.hasPackage) {
+    const b = buildings.find(b => b.type === m.target);
+    if (b && Math.hypot(player.x - (b.x + b.w/2), player.y - (b.y + b.h/2)) < 60) {
+      m.done = true;
+      score += 80;
+      nextMission();
+    }
+  }
+  if (m.type === 'race') {
+    const b = buildings.find(b => b.type === m.target);
+    if (b && Math.hypot(player.x - (b.x + b.w/2), player.y - (b.y + b.h/2)) < 50) {
+      m.done = true;
+      score += 100;
+      nextMission();
+    }
+  }
+  if (m.type === 'visit') {
+    buildings.forEach(b => {
+      if (b.type !== 'park' && Math.hypot(player.x - (b.x + b.w/2), player.y - (b.y + b.h/2)) < 55) {
+        m.visited.add(b.type);
+      }
+    });
+    if (m.visited.size >= 4) {
+      m.done = true;
+      score += 120;
+      nextMission();
+    }
+  }
+}
+
+function nextMission() {
+  currentMission++;
+  if (currentMission >= missions.length) {
+    setTimeout(() => {
+      document.getElementById('win-screen').classList.remove('hidden');
+      gameRunning = false;
+    }, 800);
+  } else {
+    if (missions[currentMission].type === 'deliver') {
+      missions[currentMission].hasPackage = true;
+    }
+    updateMissionUI();
+  }
+  scoreEl.textContent = score;
+}
+
+function update() {
+  if (!gameRunning) return;
+
+  let turn = 0;
+  let throttle = 0;
+  if (keys['ArrowLeft'] || keys['a'] || touchDir.x < 0) turn = -0.06;
+  if (keys['ArrowRight'] || keys['d'] || touchDir.x > 0) turn = 0.06;
+  if (keys['ArrowUp'] || keys['w'] || touchDir.y < 0) throttle = 1;
+  if (keys['ArrowDown'] || keys['s'] || touchDir.y > 0) throttle = -0.6;
+
+  player.angle += turn * (player.speed > 0.5 ? 1 : 0.4);
+  if (throttle > 0) player.speed = Math.min(player.maxSpeed, player.speed + player.accel);
+  else if (throttle < 0) player.speed = Math.max(-player.maxSpeed * 0.5, player.speed - player.accel);
+  else player.speed *= player.friction;
+
+  player.x += Math.cos(player.angle) * player.speed;
+  player.y += Math.sin(player.angle) * player.speed;
+
+  player.x = Math.max(30, Math.min(870, player.x));
+  player.y = Math.max(30, Math.min(570, player.y));
+
+  collectibles.forEach(c => {
+    if (!c.collected && Math.hypot(player.x - c.x, player.y - c.y) < 28) {
+      c.collected = true;
+      score += c.type === 'egg' ? 15 : 8;
+      scoreEl.textContent = score;
+      if (missions[currentMission]?.type === 'collect') {
+        missions[currentMission].progress++;
+        updateMissionUI();
+      }
+    }
+  });
+
+  checkMissions();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  ctx.fillStyle = '#7CFC00';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.fillStyle = '#555';
+  ctx.fillRect(0, 280, canvas.width, 60);
+  ctx.fillRect(420, 0, 60, canvas.height);
+  ctx.fillStyle = '#FFD700';
+  for (let i = 0; i < canvas.width; i += 40) ctx.fillRect(i, 305, 20, 8);
+  for (let i = 0; i < canvas.height; i += 40) ctx.fillRect(445, i, 8, 20);
+
+  buildings.forEach(b => {
+    ctx.fillStyle = b.color;
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.strokeStyle = '#333';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+    ctx.fillStyle = '#000';
+    ctx.font = 'bold 14px Comic Sans MS';
+    ctx.textAlign = 'center';
+    ctx.fillText(b.label, b.x + b.w/2, b.y + b.h/2 + 5);
+  });
+
+  collectibles.forEach(c => {
+    if (c.collected) return;
+    ctx.font = '22px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText(c.type === 'egg' ? '🥚' : '💰', c.x, c.y);
+  });
+
+  ctx.save();
+  ctx.translate(player.x, player.y);
+  ctx.rotate(player.angle);
+  ctx.fillStyle = '#FF4500';
+  ctx.fillRect(-player.width/2, -player.height/2, player.width, player.height);
+  ctx.fillStyle = '#333';
+  ctx.fillRect(-player.width/2 + 4, -player.height/2 - 4, 10, 6);
+  ctx.fillRect(player.width/2 - 14, -player.height/2 - 4, 10, 6);
+  ctx.fillRect(-player.width/2 + 4, player.height/2 - 2, 10, 6);
+  ctx.fillRect(player.width/2 - 14, player.height/2 - 2, 10, 6);
+  ctx.fillStyle = '#87CEEB';
+  ctx.fillRect(-8, -player.height/2 + 2, 16, 8);
+  ctx.restore();
+
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(10, canvas.height - 40, 120, 30);
+  ctx.fillStyle = '#fff';
+  ctx.font = '16px Comic Sans MS';
+  ctx.textAlign = 'left';
+  ctx.fillText(`Speed: ${Math.abs(player.speed * 20).toFixed(0)}`, 18, canvas.height - 18);
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+document.addEventListener('keydown', e => keys[e.key] = true);
+document.addEventListener('keyup', e => keys[e.key] = false);
+
+function setTouch(id, dx, dy) {
+  const el = document.getElementById(id);
+  el.addEventListener('touchstart', e => { e.preventDefault(); touchDir.x = dx; touchDir.y = dy; });
+  el.addEventListener('touchend', e => { e.preventDefault(); touchDir.x = 0; touchDir.y = 0; });
+  el.addEventListener('mousedown', () => { touchDir.x = dx; touchDir.y = dy; });
+  el.addEventListener('mouseup', () => { touchDir.x = 0; touchDir.y = 0; });
+}
+setTouch('left', -1, 0);
+setTouch('right', 1, 0);
+setTouch('up', 0, -1);
+setTouch('down', 0, 1);
+
+document.getElementById('start-btn').onclick = () => {
+  document.getElementById('start-screen').classList.add('hidden');
+  gameRunning = true;
+  score = 0;
+  currentMission = 0;
+  scoreEl.textContent = '0';
+  spawnCollectibles();
+  missions.forEach(m => { m.done = false; m.progress = 0; if (m.visited) m.visited.clear(); });
+  if (missions[0].type === 'deliver') missions[0].hasPackage = true;
+  updateMissionUI();
+};
+
+document.getElementById('again-btn').onclick = () => {
+  document.getElementById('win-screen').classList.add('hidden');
+  document.getElementById('start-btn').click();
+};
+
+function resize() {
+  const maxW = window.innerWidth - 20;
+  const maxH = window.innerHeight - 20;
+  const scale = Math.min(maxW / 900, maxH / 600, 1);
+  canvas.style.width = (900 * scale) + 'px';
+  canvas.style.height = (600 * scale) + 'px';
+}
+window.addEventListener('resize', resize);
+resize();
+
+loop();
+</script>
+</body>
+</html>
